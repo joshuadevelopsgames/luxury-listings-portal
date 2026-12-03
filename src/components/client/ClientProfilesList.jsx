@@ -60,12 +60,124 @@ const XIcon = ({ className }) => (
   </svg>
 );
 
+// Last list this tab showed, kept in memory only (never written to storage).
+// Going back to the page renders it at once while a fresh copy loads, instead
+// of a spinner. Tied to the signed-in email so another account never sees it.
+let lastSnapshot = null; // { owner, clients, employees }
+
+// Only social media managers (plus Michelle and Matthew) can be assigned.
+const filterAssignableManagers = (employeesData) => (employeesData || []).filter(emp => {
+  const name = (emp.displayName || emp.firstName || '').toLowerCase();
+  const isSMM = emp.role === 'social_media_manager' || emp.roles?.includes('social_media_manager');
+  const isAllowedUser = name.includes('michelle') || name.includes('matthew');
+  return isSMM || isAllowedUser;
+});
+
+// Placeholder frames shown on first load, laid out like the real page
+// (stat cards, filter bar, then list rows or cards) so nothing jumps when
+// the data arrives. Uses the shared .skeleton-shimmer, which respects
+// reduced-motion settings.
+const Bar = ({ className = '' }) => <div className={`skeleton-shimmer rounded-md ${className}`} />;
+
+const ClientProfilesSkeleton = ({ viewMode }) => (
+  <div className="space-y-6" role="status" aria-busy="true" aria-live="polite">
+    <span className="sr-only">Loading client profiles…</span>
+
+    {/* Stat cards */}
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4" aria-hidden="true">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="rounded-xl bg-surface border border-hairline p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex-1 min-w-0 space-y-2.5">
+              <Bar className="h-3 w-full max-w-[4rem]" />
+              <Bar className="h-7 w-full max-w-[2.5rem]" />
+            </div>
+            <div className="h-10 w-10 rounded-full skeleton-shimmer flex-shrink-0" />
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {/* Filter bar */}
+    <div className="rounded-xl bg-surface border border-hairline p-4" aria-hidden="true">
+      <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+        <Bar className="h-10 w-full sm:flex-1 rounded-xl" />
+        <div className="flex flex-wrap gap-2">
+          <Bar className="h-10 w-32 rounded-xl" />
+          <Bar className="h-10 w-28 rounded-xl" />
+          <Bar className="h-10 w-28 rounded-xl" />
+          <Bar className="h-10 w-20 rounded-xl" />
+        </div>
+      </div>
+    </div>
+
+    {viewMode === 'list' ? (
+      <div className="rounded-xl bg-surface border border-hairline overflow-hidden" aria-hidden="true">
+        <div className="hidden sm:grid grid-cols-12 gap-4 px-4 py-3 bg-black/[0.02] dark:bg-white/[0.02] border-b border-black/5 dark:border-white/5 text-[11px] font-semibold text-ink-muted uppercase tracking-wide">
+          <div className="col-span-4">Client</div>
+          <div className="col-span-2">Package</div>
+          <div className="col-span-2">Manager</div>
+          <div className="col-span-2">Posts</div>
+          <div className="col-span-2">Socials</div>
+        </div>
+        <div className="divide-y divide-black/5 dark:divide-white/5">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 px-4 py-3 items-center">
+              <div className="col-span-4 flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full skeleton-shimmer flex-shrink-0" />
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <Bar className={`h-3 ${i % 3 === 0 ? 'w-3/4' : i % 3 === 1 ? 'w-1/2' : 'w-5/6'}`} />
+                  <Bar className="h-2.5 w-2/3" />
+                </div>
+              </div>
+              <div className="col-span-2 hidden sm:block"><Bar className="h-4 w-full max-w-[4rem]" /></div>
+              <div className="col-span-2 hidden sm:block"><Bar className="h-3 w-full max-w-[5rem]" /></div>
+              <div className="col-span-2 hidden sm:block"><Bar className="h-3 w-full max-w-[5rem]" /></div>
+              <div className="col-span-2 hidden sm:flex gap-1.5">
+                <Bar className="h-4 w-4 rounded" />
+                <Bar className="h-4 w-4 rounded" />
+                <Bar className="h-4 w-4 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" aria-hidden="true">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="rounded-xl bg-surface border border-hairline p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full skeleton-shimmer flex-shrink-0" />
+              <div className="flex-1 space-y-2">
+                <Bar className="h-3.5 w-3/4" />
+                <Bar className="h-2.5 w-1/2" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Bar className="h-3 w-full" />
+              <Bar className="h-3 w-2/3" />
+            </div>
+            <div className="flex gap-1.5">
+              <Bar className="h-4 w-4 rounded" />
+              <Bar className="h-4 w-4 rounded" />
+              <Bar className="h-4 w-4 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+);
+
 const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
   const { currentUser } = useAuth();
   const { confirm } = useConfirm();
-  const [clients, setClients] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const snapshotOwner = currentUser?.email || null;
+  const initialSnapshot = lastSnapshot && lastSnapshot.owner === snapshotOwner ? lastSnapshot : null;
+  const [clients, setClients] = useState(() => initialSnapshot?.clients || []);
+  const [employees, setEmployees] = useState(() => initialSnapshot?.employees || []);
+  // Spinner only when there is nothing to show yet; refetches update in place.
+  const [loading, setLoading] = useState(() => !initialSnapshot);
   const [searchTerm, setSearchTerm] = useState('');
   const { clientForModal, openClientCard, closeClientCard } = useOpenClientCard();
   const [managerFilter, setManagerFilter] = useState('all');
@@ -127,22 +239,53 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
     return () => window.removeEventListener('openAddClientModal', handleOpenAddModal);
   }, []);
 
+  // Remember what is on screen so the next visit can render it immediately.
+  // An empty list is never remembered, so a bad load can't stick across visits.
+  useEffect(() => {
+    if (!loading && clients.length > 0) lastSnapshot = { owner: snapshotOwner, clients, employees };
+  }, [loading, clients, employees, snapshotOwner]);
+
+  const mountedRef = React.useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // An empty answer almost always means the request went out before the
+  // sign-in token was ready (or just after it expired), so it ran signed-out
+  // and RLS returned no rows. Retry a few times, keeping the skeleton up,
+  // before believing there really are no clients.
+  const fetchClientsWithRetry = async () => {
+    let list = (await supabaseService.getClients()) || [];
+    for (const ms of [800, 1600, 3200]) {
+      if (list.length > 0 || !mountedRef.current) break;
+      await new Promise(resolve => setTimeout(resolve, ms));
+      list = (await supabaseService.getClients()) || [];
+    }
+    return list;
+  };
+
   const loadData = async () => {
     try {
-      setLoading(true);
-      const [clientsData, employeesData] = await Promise.all([
-        supabaseService.getClients(),
-        supabaseService.getApprovedUsers()
-      ]);
-      const list = clientsData || [];
+      // Start both requests together, but show clients as soon as they arrive
+      // instead of waiting on the profiles query too. Managers fill in after.
+      const clientsPromise = fetchClientsWithRetry();
+      const loadManagers = () => supabaseService.getApprovedUsers()
+        .then(employeesData => {
+          if (employeesData?.length) setEmployees(filterAssignableManagers(employeesData));
+          return employeesData || [];
+        })
+        .catch(error => { console.error('Error loading managers:', error); return []; });
+      const managersPromise = loadManagers();
+      const list = (await clientsPromise) || [];
       setClients(list);
-      const allowedManagers = (employeesData || []).filter(emp => {
-        const name = (emp.displayName || emp.firstName || '').toLowerCase();
-        const isSMM = emp.role === 'social_media_manager' || emp.roles?.includes('social_media_manager');
-        const isAllowedUser = name.includes('michelle') || name.includes('matthew');
-        return isSMM || isAllowedUser;
-      });
-      setEmployees(allowedManagers);
+      setLoading(false);
+      // If the team list came back empty from the same signed-out window,
+      // fetch it again now that clients loaded, so managers don't all read
+      // "Unassigned".
+      if (list.length > 0) {
+        managersPromise.then(first => { if (!first.length && mountedRef.current) loadManagers(); });
+      }
       return list;
     } catch (error) {
       console.error('Error loading data:', error);
@@ -365,12 +508,7 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
 
   if (loading) {
     if (modalOnly) return null;
-    return (
-      <div className="flex flex-col items-center justify-center py-12">
-        <div className="w-8 h-8 border-2 border-brand border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-[14px] text-ink-muted">Loading client profiles...</p>
-      </div>
-    );
+    return <ClientProfilesSkeleton viewMode={viewMode} />;
   }
 
   return (
@@ -624,7 +762,7 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
                   <div className="col-span-4 flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0">
                       {client.profilePhoto ? (
-                        <img src={client.profilePhoto} alt="" className="w-full h-full object-cover" />
+                        <img src={client.profilePhoto} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-brand to-brand flex items-center justify-center">
                           <span className="text-white font-medium text-sm">
@@ -772,7 +910,7 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div className="w-12 h-12 rounded-full overflow-hidden flex-shrink-0">
                       {client.profilePhoto ? (
-                        <img src={client.profilePhoto} alt="" className="w-full h-full object-cover" />
+                        <img src={client.profilePhoto} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-brand to-brand flex items-center justify-center">
                           <span className="text-white font-semibold text-lg">

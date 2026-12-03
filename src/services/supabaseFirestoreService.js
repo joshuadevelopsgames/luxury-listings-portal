@@ -154,6 +154,18 @@ function cacheSet(key, data, ttl = CACHE_TTL) {
   _cache.set(key, { data, exp: Date.now() + ttl });
   return data;
 }
+/** Share one network request between concurrent callers of the same read.
+ *  Uses its own `#fetch` key so it never collides with realtimeListener's
+ *  in-flight entry (whose fetcher calls these same methods). cacheInvalidate()
+ *  drops it by prefix, so a write forces the next read to refetch. */
+function dedupFetch(key, fn) {
+  const k = `${key}#fetch`;
+  const existing = _inFlight.get(k);
+  if (existing) return existing;
+  const p = fn().finally(() => { if (_inFlight.get(k) === p) _inFlight.delete(k); });
+  _inFlight.set(k, p);
+  return p;
+}
 function cacheInvalidate(prefix) {
   for (const k of _cache.keys()) {
     if (k.startsWith(prefix)) _cache.delete(k);
@@ -421,14 +433,18 @@ class SupabaseService {
     const key = 'profiles:all';
     const cached = cacheGet(key);
     if (cached) return cached;
-    try {
-      const { data, error } = await supabase.from('profiles').select('*');
-      if (error) throw error;
-      return cacheSet(key, (data || []).map(p => this._profileToApprovedUser(p)));
-    } catch (error) {
-      console.error('❌ Error getting approved users:', error);
-      return [];
-    }
+    return dedupFetch(key, async () => {
+      try {
+        const { data, error } = await supabase.from('profiles').select('*');
+        if (error) throw error;
+        const users = (data || []).map(p => this._profileToApprovedUser(p));
+        // Don't cache an empty result (see getClients): it means signed-out, not "no users".
+        return users.length > 0 ? cacheSet(key, users) : users;
+      } catch (error) {
+        console.error('❌ Error getting approved users:', error);
+        return [];
+      }
+    });
   }
 
   async getApprovedUserByEmail(email) {
@@ -1364,15 +1380,21 @@ class SupabaseService {
     const key = includeArchived ? 'clients:all_with_archived' : 'clients:all';
     const cached = cacheGet(key);
     if (cached) return cached;
-    try {
-      let query = supabase.from('clients').select('*').order('client_name', { nullsLast: true });
-      if (!includeArchived) {
-        query = query.neq('status', 'archived');
-      }
-      const { data, error } = await query;
-      if (error) throw error;
-      return cacheSet(key, (data || []).map(r => this._mapClient(r)));
-    } catch (error) { console.error('❌ Error getting clients:', error); return []; }
+    return dedupFetch(key, async () => {
+      try {
+        let query = supabase.from('clients').select('*').order('client_name', { nullsLast: true });
+        if (!includeArchived) {
+          query = query.neq('status', 'archived');
+        }
+        const { data, error } = await query;
+        if (error) throw error;
+        const list = (data || []).map(r => this._mapClient(r));
+        // Never cache an empty list: a request sent before sign-in is ready (or
+        // with a just-expired token) gets 0 rows from RLS, and caching that
+        // would show "no clients" for the full TTL. Same rule as realtimeListener.
+        return list.length > 0 ? cacheSet(key, list) : list;
+      } catch (error) { console.error('❌ Error getting clients:', error); return []; }
+    });
   }
 
   async getClientById(clientId) {
