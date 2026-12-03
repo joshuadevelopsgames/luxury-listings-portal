@@ -377,35 +377,6 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
     <>
       {!modalOnly && (
     <div className="space-y-6">
-      {/* Header Actions */}
-      {displayClients.length === 0 && (
-        <div className="rounded-xl bg-surface backdrop-blur-xl border border-hairline p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-[17px] font-semibold text-ink">Get Started</h2>
-              <p className="text-[14px] text-ink-muted mt-1">
-                Import your client list or approve pending sign-ups
-              </p>
-            </div>
-            <button
-              onClick={async () => {
-                try {
-                  const { bulkAddClients } = await import('../../utils/bulkAddClients');
-                  await bulkAddClients();
-                  await loadData();
-                } catch (error) {
-                  console.error('Error importing clients:', error);
-                  toast.error('Failed to import clients: ' + error.message);
-                }
-              }}
-              className="px-4 py-2.5 rounded-xl bg-brand text-white text-[14px] font-medium hover:bg-brand-hover transition-colors"
-            >
-              Import All Clients
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Stats Cards */}
       {displayClients.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -593,21 +564,6 @@ const ClientProfilesList = ({ internalOnly = false, modalOnly = false }) => {
                   View Internal Accounts
                 </button>
               )}
-              <button
-                onClick={async () => {
-                  try {
-                    const { bulkAddClients } = await import('../../utils/bulkAddClients');
-                    await bulkAddClients();
-                    await loadData();
-                  } catch (error) {
-                    console.error('Error importing clients:', error);
-                    toast.error('Failed to import clients: ' + error.message);
-                  }
-                }}
-                className="px-4 py-2.5 rounded-xl bg-surface-3 text-ink text-[14px] font-medium hover:bg-hairline-strong transition-colors"
-              >
-                Import All Clients
-              </button>
               <button
                 onClick={async () => {
                   try {
